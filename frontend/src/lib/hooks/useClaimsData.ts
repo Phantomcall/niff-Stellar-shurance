@@ -7,6 +7,8 @@ import type { ClaimFilters } from "@/components/claims/types";
 import { FILTER_QUERY_PARAMS } from "@/components/claims/types";
 import { ClaimBoardSchema } from "@/lib/schemas/claims-board";
 import type { ClaimBoard } from "@/lib/schemas/claims-board";
+import { useOptimisticGlobal } from "@/lib/contexts/OptimisticContext";
+import { useMemo } from "react";
 
 // ---------------------------------------------------------------------------
 // Zod schema for the paginated API response (Requirements 1.2)
@@ -157,5 +159,44 @@ export function useClaimsData(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, page, retryCount]);
 
-  return { claims, totalPages, loading, error, retry };
+  const { optimisticItems: globalOptimisticItems } = useOptimisticGlobal();
+
+  const mergedClaims = useMemo(() => {
+    // 1. Get optimistic claims
+    const optimisticClaims = globalOptimisticItems
+      .filter((item: any) => item.type === "claim")
+      .map((item: any) => ({ ...item.data, isOptimistic: true }));
+
+    // 2. Map existing claims and apply optimistic votes
+    const updatedClaims = claims.map((claim: ClaimBoard) => {
+      const optimisticVote = globalOptimisticItems.find(
+        (item: any) => item.type === "vote" && item.id === claim.claim_id
+      );
+
+      if (optimisticVote) {
+        const option = optimisticVote.data.option;
+        return {
+          ...claim,
+          isOptimisticVote: true,
+          approve_votes:
+            option === "Approve" ? claim.approve_votes + 1 : claim.approve_votes,
+          reject_votes:
+            option === "Reject" ? claim.reject_votes + 1 : claim.reject_votes,
+        };
+      }
+      return claim;
+    });
+
+    // 3. Merge new optimistic claims (typically at the top of page 1)
+    if (page !== 1) return updatedClaims;
+
+    const fetchedIds = new Set(updatedClaims.map((c: ClaimBoard) => c.claim_id));
+    const uniqueOptimistic = optimisticClaims.filter(
+      (c: ClaimBoard) => !fetchedIds.has(c.claim_id)
+    );
+
+    return [...uniqueOptimistic, ...updatedClaims];
+  }, [claims, globalOptimisticItems, page]);
+
+  return { claims: mergedClaims, totalPages, loading, error, retry };
 }

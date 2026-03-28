@@ -26,13 +26,14 @@ interface PolicyCardProps {
   onRenew: (policy: PolicyDto) => void;
   onTerminate: (policy: PolicyDto) => void;
   currentLedger: number | null;
+  isOptimistic?: boolean;
 }
 
 /**
  * Card layout — used on mobile and when the user selects card view.
  * Actions are disabled with tooltip text when contract rules forbid them.
  */
-export function PolicyCard({ policy, onRenew, onTerminate, currentLedger }: PolicyCardProps) {
+export function PolicyCard({ policy, onRenew, onTerminate, currentLedger, isOptimistic }: PolicyCardProps) {
   const { coverage_summary: cs, expiry_countdown: ec } = policy;
 
   // Renewal gate: policy must be active and within 30 days (~518_400 ledgers) of expiry
@@ -41,22 +42,28 @@ export function PolicyCard({ policy, onRenew, onTerminate, currentLedger }: Poli
     policy.is_active &&
     ec.ledgers_remaining > 0 &&
     ec.ledgers_remaining <= RENEWAL_WINDOW_LEDGERS;
-  const renewDisabledReason = !policy.is_active
-    ? 'Policy is not active'
-    : ec.ledgers_remaining <= 0
-      ? 'Policy has already expired'
-      : ec.ledgers_remaining > RENEWAL_WINDOW_LEDGERS
-        ? 'Renewal opens within 30 days of expiry'
-        : undefined;
+  const renewDisabledReason = isOptimistic
+    ? 'Transaction is pending confirmation'
+    : !policy.is_active
+      ? 'Policy is not active'
+      : ec.ledgers_remaining <= 0
+        ? 'Policy has already expired'
+        : ec.ledgers_remaining > RENEWAL_WINDOW_LEDGERS
+          ? 'Renewal opens within 30 days of expiry'
+          : undefined;
 
   // Terminate gate: only active policies can be terminated
-  const canTerminate = policy.is_active;
-  const terminateDisabledReason = !policy.is_active ? 'Policy is already inactive' : undefined;
+  const canTerminate = policy.is_active && !isOptimistic;
+  const terminateDisabledReason = isOptimistic
+    ? 'Transaction is pending confirmation'
+    : !policy.is_active ? 'Policy is already inactive' : undefined;
 
-  const statusLabel = policy.is_active ? 'Active' : 'Expired';
-  const statusClass = policy.is_active
-    ? 'bg-green-100 text-green-800'
-    : 'bg-gray-100 text-gray-600';
+  const statusLabel = isOptimistic ? 'Pending' : (policy.is_active ? 'Active' : 'Expired');
+  const statusClass = isOptimistic
+    ? 'bg-yellow-100 text-yellow-800 animate-pulse'
+    : policy.is_active
+      ? 'bg-green-100 text-green-800'
+      : 'bg-gray-100 text-gray-600';
 
   return (
     <article
@@ -142,7 +149,7 @@ export function PolicyCard({ policy, onRenew, onTerminate, currentLedger }: Poli
 /**
  * Row layout — used in table view on desktop.
  */
-export function PolicyRow({ policy, onRenew, onTerminate, currentLedger }: PolicyCardProps) {
+export function PolicyRow({ policy, onRenew, onTerminate, currentLedger, isOptimistic }: PolicyCardProps) {
   const { coverage_summary: cs, expiry_countdown: ec } = policy;
 
   const RENEWAL_WINDOW_LEDGERS = 518_400;
@@ -150,21 +157,27 @@ export function PolicyRow({ policy, onRenew, onTerminate, currentLedger }: Polic
     policy.is_active &&
     ec.ledgers_remaining > 0 &&
     ec.ledgers_remaining <= RENEWAL_WINDOW_LEDGERS;
-  const renewDisabledReason = !policy.is_active
-    ? 'Policy is not active'
-    : ec.ledgers_remaining <= 0
-      ? 'Policy has already expired'
-      : ec.ledgers_remaining > RENEWAL_WINDOW_LEDGERS
-        ? 'Renewal opens within 30 days of expiry'
-        : undefined;
+  const renewDisabledReason = isOptimistic
+    ? 'Transaction is pending confirmation'
+    : !policy.is_active
+      ? 'Policy is not active'
+      : ec.ledgers_remaining <= 0
+        ? 'Policy has already expired'
+        : ec.ledgers_remaining > RENEWAL_WINDOW_LEDGERS
+          ? 'Renewal opens within 30 days of expiry'
+          : undefined;
 
-  const canTerminate = policy.is_active;
-  const terminateDisabledReason = !policy.is_active ? 'Policy is already inactive' : undefined;
+  const canTerminate = policy.is_active && !isOptimistic;
+  const terminateDisabledReason = isOptimistic
+    ? 'Transaction is pending confirmation'
+    : !policy.is_active ? 'Policy is already inactive' : undefined;
 
-  const statusLabel = policy.is_active ? 'Active' : 'Expired';
-  const statusClass = policy.is_active
-    ? 'bg-green-100 text-green-800'
-    : 'bg-gray-100 text-gray-600';
+  const statusLabel = isOptimistic ? 'Pending' : (policy.is_active ? 'Active' : 'Expired');
+  const statusClass = isOptimistic
+    ? 'bg-yellow-100 text-yellow-800 animate-pulse'
+    : policy.is_active
+      ? 'bg-green-100 text-green-800'
+      : 'bg-gray-100 text-gray-600';
 
   return (
     <tr className="border-b border-gray-100 hover:bg-gray-50 transition-colors">

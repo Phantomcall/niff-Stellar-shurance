@@ -5,6 +5,8 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { inter, ibmPlexMono } from "@/lib/fonts";
+import { WalletProvider } from "@/features/wallet/context/WalletContext";
+import { OptimisticProvider } from "@/lib/contexts/OptimisticContext";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -82,9 +84,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="font-sans antialiased">
         <ThemeProvider defaultTheme="system" storageKey="niffyinsur-theme">
           <WalletProvider>
-            {children}
-            <NetworkMismatchModal />
-            <Toaster />
+            <OptimisticProvider>
+              {children}
+              <NetworkMismatchModal />
+              <Toaster />
+            </OptimisticProvider>
           </WalletProvider>
         </ThemeProvider>
       </body>

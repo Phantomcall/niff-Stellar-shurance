@@ -2,18 +2,25 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import React, { useState } from 'react';
-
-import { Stepper, StepContent, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, useToast } from '@/components/ui';
-import { useWallet } from '@/hooks/use-wallet'; // Assuming this exists based on common patterns
+import { 
+  Stepper, 
+  StepContent, 
+  Card, 
+  CardHeader, 
+  CardTitle, 
+  CardDescription, 
+  CardContent, 
+  Button, 
+  useToast 
+} from '@/components/ui';
+import { useWallet } from '@/hooks/use-wallet'; 
 import { ClaimAPI } from '@/lib/api/claim';
+import { useOptimisticGlobal } from '@/lib/contexts/OptimisticContext';
 
 import { AmountStep } from './steps/AmountStep';
 import { EvidenceStep } from './steps/EvidenceStep';
 import { NarrativeStep } from './steps/NarrativeStep';
 import { ReviewStep } from './steps/ReviewStep';
-import { ClaimAPI } from '@/lib/api/claim';
-import { useWallet } from '@/hooks/use-wallet';
 import { Loader2, ArrowLeft, ArrowRight, CheckCircle } from 'lucide-react';
 
 interface ClaimWizardProps {
@@ -32,6 +39,7 @@ export function ClaimWizard({ policyId, maxCoverage }: ClaimWizardProps) {
   const router = useRouter();
   const { toast } = useToast();
   const { address, signTransaction } = useWallet();
+  const { addOptimistic } = useOptimisticGlobal();
   const [activeStep, setActiveStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -92,7 +100,37 @@ export function ClaimWizard({ policyId, maxCoverage }: ClaimWizardProps) {
       const signedXdr = await signTransaction(unsignedXdr);
 
       setTxStatus('Submitting transaction to network…');
-      await ClaimAPI.submitTransaction(signedXdr);
+      const { claimId } = await ClaimAPI.submitTransaction(signedXdr);
+
+      // TRIGGER OPTIMISTIC UPDATE
+      const optimisticClaim: any = {
+        claim_id: String(claimId),
+        policy_id: policyId,
+        claimant: address,
+        amount: formData.amount,
+        details: formData.details,
+        image_urls: formData.imageUrls,
+        status: 'Processing',
+        voting_deadline_ledger: Math.floor(Date.now() / 5000) + 120960, // approx
+        approve_votes: 0,
+        reject_votes: 0,
+        filed_at: Date.now(),
+        total_voters: 100, // placeholder
+      };
+
+      void addOptimistic(
+        String(claimId),
+        'claim',
+        optimisticClaim,
+        async () => {
+          try {
+            const c = await ClaimAPI.getClaim(claimId);
+            return !!c;
+          } catch {
+            return false;
+          }
+        }
+      );
 
       setTxStatus('Claim submitted successfully.');
       setIsSuccess(true);

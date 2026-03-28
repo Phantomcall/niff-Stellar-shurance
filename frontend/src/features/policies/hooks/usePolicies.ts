@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useMemo } from 'react';
 import { fetchPolicies, PolicyListError } from '../api';
+import { useOptimisticGlobal, OptimisticOptions } from '@/lib/contexts/OptimisticContext';
 import type { PolicyDto, PolicyListParams, PolicyStatusFilter, PolicySortField } from '../api';
 
 const PAGE_SIZE = 20;
@@ -64,6 +65,8 @@ export interface UsePoliciesReturn {
   error: string | null;
   goToPage: (index: number) => void;
   retry: () => void;
+  addPolicyOptimistically: (policy: PolicyDto, pollFn: () => Promise<boolean>, options?: OptimisticOptions) => Promise<void>;
+  optimisticError: string | null;
 }
 
 export function usePolicies(
@@ -73,6 +76,14 @@ export function usePolicies(
   sort: PolicySortField,
 ): UsePoliciesReturn {
   const [state, dispatch] = useReducer(reducer, undefined, init);
+  const { optimisticItems: globalOptimisticItems, addOptimistic, error: optimisticError } = useOptimisticGlobal();
+
+  const optimisticItems = useMemo(() =>
+    globalOptimisticItems
+      .filter((item: any) => item.type === 'policy')
+      .map((item: any) => ({ ...item.data, isOptimistic: true })),
+    [globalOptimisticItems]
+  );
 
   // Reset page cache when filter/network changes
   useEffect(() => {
@@ -132,11 +143,28 @@ export function usePolicies(
 
   const totalPages = Math.max(1, Math.ceil(state.total / PAGE_SIZE));
   const rawPolicies = state.pages[state.pageIndex] ?? [];
-  const policies = sortPolicies(rawPolicies, sort);
+  
+  // Merge optimistic items. Since they are "new", we typically show them at the top of the first page.
+  const policiesWithOptimistic = useMemo(() => {
+    if (state.pageIndex !== 0) return rawPolicies;
+    // Filter out any optimistic items that might have already been fetched
+    const fetchedIds = new Set(rawPolicies.map((p: PolicyDto) => p.policy_id));
+    const uniqueOptimistic = optimisticItems.filter((p: PolicyDto) => !fetchedIds.has(p.policy_id));
+    return [...uniqueOptimistic, ...rawPolicies];
+  }, [rawPolicies, optimisticItems, state.pageIndex]);
+
+  const policies = sortPolicies(policiesWithOptimistic, sort);
+
+  const addPolicyOptimistically = useCallback(
+    async (policy: PolicyDto, pollFn: () => Promise<boolean>, options?: OptimisticOptions) => {
+      await addOptimistic(String(policy.policy_id), 'policy', policy, pollFn, options);
+    },
+    [addOptimistic],
+  );
 
   return {
     policies,
-    total: state.total,
+    total: state.total + optimisticItems.length,
     pageIndex: state.pageIndex,
     hasNextPage: state.pageIndex < totalPages - 1 && state.cursors[state.pageIndex + 1] !== undefined,
     hasPrevPage: state.pageIndex > 0,
@@ -144,6 +172,8 @@ export function usePolicies(
     error: state.error,
     goToPage,
     retry,
+    addPolicyOptimistically,
+    optimisticError,
   };
 }
 

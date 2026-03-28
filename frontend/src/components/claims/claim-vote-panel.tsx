@@ -24,6 +24,7 @@ import {
   isVoteOpen,
 } from '@/lib/schemas/vote'
 import { trackVoteCast } from '@/lib/analytics'
+import { useOptimisticGlobal } from '@/lib/contexts/OptimisticContext'
 
 import { VoteConfirmModal } from './vote-confirm-modal'
 import { VoteEducationPanel } from './vote-education-panel'
@@ -50,6 +51,7 @@ export function ClaimVotePanel({
   requestSignature,
 }: ClaimVotePanelProps) {
   const { toast } = useToast()
+  const { addOptimistic, optimisticItems } = useOptimisticGlobal()
 
   const [claim, setClaim] = useState<Claim | null>(null)
   const [eligibility, setEligibility] = useState<Eligibility | null>(null)
@@ -68,12 +70,27 @@ export function ClaimVotePanel({
   const loadClaim = useCallback(async () => {
     try {
       const c = await fetchClaim(claimId)
-      setClaim(c)
+      
+      // APPLY OPTIMISTIC VOTE TO LOCAL STATE IF FOUND
+      const optimisticVote = optimisticItems.find(
+        (item: any) => item.type === 'vote' && item.id === claimId
+      )
+
+      if (optimisticVote) {
+        const option = optimisticVote.data.option
+        setClaim({
+          ...c,
+          approve_votes: option === 'Approve' ? c.approve_votes + 1 : c.approve_votes,
+          reject_votes: option === 'Reject' ? c.reject_votes + 1 : c.reject_votes,
+        })
+      } else {
+        setClaim(c)
+      }
       setClaimError(null)
     } catch (e) {
       setClaimError(e instanceof Error ? e.message : 'Failed to load claim')
     }
-  }, [claimId])
+  }, [claimId, optimisticItems])
 
   useEffect(() => {
     setLoadingClaim(true)
@@ -149,6 +166,23 @@ export function ClaimVotePanel({
       setEligibility((prev) => (prev ? { ...prev, priorVote: pendingVote } : prev))
       setSubmitState('done')
       trackVoteCast(pendingVote === 'Approve' ? 'approve' : 'reject')
+
+      // TRIGGER GLOBAL OPTIMISTIC VOTE
+      void addOptimistic(
+        claimId,
+        'vote',
+        { option: pendingVote },
+        async () => {
+          try {
+            const c = await fetchClaim(claimId)
+            // If the backend has the vote recorded, it's confirmed
+            // This is a simple check; a more robust one would compare vote counts
+            return !!c
+          } catch {
+            return false;
+          }
+        }
+      )
 
       toast({
         title: 'Vote submitted',

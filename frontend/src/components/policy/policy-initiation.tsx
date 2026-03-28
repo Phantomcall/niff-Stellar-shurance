@@ -13,8 +13,6 @@ import {
   Shield
 } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useState, useEffect } from 'react'
-import { useForm } from 'react-hook-form'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,6 +24,7 @@ import { Stepper, StepContent, type Step } from '@/components/ui/stepper'
 import { useToast } from '@/components/ui/use-toast'
 import { PolicyAPI, PolicyError, getPolicyErrorMessage, getExplorerUrl } from '@/lib/api/policy'
 import { QuoteAPI, QuoteError, getQuoteErrorMessage } from '@/lib/api/quote'
+import { useOptimisticGlobal } from '@/lib/contexts/OptimisticContext'
 import { PolicyInitiationSchema, PolicyInitiationData, Transaction, Policy } from '@/lib/schemas/policy'
 import type { QuoteResponse } from '@/lib/schemas/quote'
 
@@ -48,6 +47,7 @@ export function PolicyInitiation({ quoteId: propQuoteId }: PolicyInitiationProps
   const [walletConnected, setWalletConnected] = useState(false)
   const [walletAddress, setWalletAddress] = useState('')
   const [txStatus, setTxStatus] = useState('')
+  const { addOptimistic } = useOptimisticGlobal()
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
 
   const {
@@ -169,6 +169,45 @@ export function PolicyInitiation({ quoteId: propQuoteId }: PolicyInitiationProps
       setTxStatus('Submitting transaction to network…')
       const mockSignature = 'mock-signature'
       const result = await PolicyAPI.submitTransaction(transactionData.transactionXdr, mockSignature)
+      
+      // TRIGGER OPTIMISTIC UPDATE
+      // Create a partial PolicyDto for the optimistic state
+      const optimisticPolicy: any = {
+        policy_id: result.policyId,
+        holder: walletAddress,
+        policy_type: quote?.policyType || 'Auto',
+        region: quote?.region || 'Low',
+        is_active: true,
+        coverage_summary: {
+          coverage_amount: String((quote?.coverageAmount || 0) * 1e7),
+          premium_amount: String((quote?.premium || 0) * 1e7),
+          currency: 'XLM',
+          decimals: 7,
+        },
+        expiry_countdown: {
+          start_ledger: 0,
+          end_ledger: 0,
+          ledgers_remaining: 365 * 24 * 60 * 12, // approx 1 year
+          avg_ledger_close_seconds: 5,
+        },
+        claims: [],
+        _link: `/api/policies/${result.policyId}`,
+      }
+
+      void addOptimistic(
+        String(result.policyId),
+        'policy',
+        optimisticPolicy,
+        async () => {
+          try {
+            const p = await PolicyAPI.pollPolicyStatus(result.policyId)
+            return !!p
+          } catch {
+            return false
+          }
+        }
+      )
+
       setTxStatus('Waiting for blockchain confirmation…')
       const confirmedPolicy = await PolicyAPI.pollPolicyStatus(result.policyId)
       setPolicy(confirmedPolicy)

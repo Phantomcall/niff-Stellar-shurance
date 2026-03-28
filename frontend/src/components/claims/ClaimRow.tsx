@@ -12,7 +12,7 @@ import { QuorumIndicator } from "./QuorumIndicator";
 const INDEXER_LAG_SECONDS = 30;
 
 export interface ClaimRowProps {
-  claim: ClaimBoard;
+  claim: ClaimBoard & { isOptimistic?: boolean; isOptimisticVote?: boolean };
   isAuthenticated: boolean;
   onVote?: (claimId: string, vote: "approve" | "reject" | "abstain") => void;
   currentLedger?: number | null;
@@ -105,11 +105,15 @@ export function ClaimRow({
 
           {/* Status badge — shape + text label (non-color-only, Req 9.3) */}
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${statusCfg.className}`}
-            aria-label={`Status: ${statusCfg.label}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+              claim.isOptimistic
+                ? "bg-blue-50 text-blue-700 animate-pulse border border-blue-200"
+                : statusCfg.className
+            }`}
+            aria-label={`Status: ${claim.isOptimistic ? "Pending Confirmation" : statusCfg.label}`}
           >
-            <span aria-hidden="true">{statusCfg.shape}</span>
-            {statusCfg.label}
+            <span aria-hidden="true">{claim.isOptimistic ? "○" : statusCfg.shape}</span>
+            {claim.isOptimistic ? "Pending" : statusCfg.label}
           </span>
         </div>
 
@@ -121,7 +125,7 @@ export function ClaimRow({
 
         {/* Tally summary */}
         <p
-          className="text-xs text-gray-500"
+          className={`text-xs text-gray-500 ${claim.isOptimisticVote ? "animate-pulse font-medium text-blue-600" : ""}`}
           aria-live="polite"
           aria-atomic="true"
         >
@@ -135,6 +139,11 @@ export function ClaimRow({
           </span>
           {" · "}Total cast:{" "}
           <span className="font-medium text-gray-700">{totalCast}</span>
+          {claim.isOptimisticVote && (
+            <span className="ml-2 text-[10px] uppercase tracking-wider text-blue-500">
+              (Updating...)
+            </span>
+          )}
         </p>
       </div>
 
@@ -160,31 +169,36 @@ export function ClaimRow({
       {/* ── Vote action buttons ────────────────────────────────────── */}
       {showVoteActions && onVote && (
         <div
-          className="flex shrink-0 flex-wrap gap-2 sm:flex-col sm:gap-1"
+          className={`flex shrink-0 flex-wrap gap-2 sm:flex-col sm:gap-1 ${
+            (claim.isOptimistic || claim.isOptimisticVote) ? "opacity-50 pointer-events-none" : ""
+          }`}
           role="group"
           aria-label={`Vote actions for claim ${claim.claim_id}`}
         >
           <button
             type="button"
+            disabled={claim.isOptimistic || claim.isOptimisticVote}
             onClick={() => onVote(claim.claim_id, "approve")}
             aria-label={`Approve claim ${claim.claim_id}`}
-            className="min-h-[44px] min-w-[44px] rounded border border-green-600 px-3 py-2 text-xs font-medium text-green-700 bg-white hover:bg-green-50 focus:outline-none focus:ring-2 focus:ring-green-500"
+            className="min-h-[44px] min-w-[44px] rounded border border-green-600 px-3 py-2 text-xs font-medium text-green-700 bg-white hover:bg-green-50 focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-50"
           >
             ✓ Approve
           </button>
           <button
             type="button"
+            disabled={claim.isOptimistic || claim.isOptimisticVote}
             onClick={() => onVote(claim.claim_id, "reject")}
             aria-label={`Reject claim ${claim.claim_id}`}
-            className="min-h-[44px] min-w-[44px] rounded border border-red-600 px-3 py-2 text-xs font-medium text-red-700 bg-white hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500"
+            className="min-h-[44px] min-w-[44px] rounded border border-red-600 px-3 py-2 text-xs font-medium text-red-700 bg-white hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-50"
           >
             ✕ Reject
           </button>
           <button
             type="button"
+            disabled={claim.isOptimistic || claim.isOptimisticVote}
             onClick={() => onVote(claim.claim_id, "abstain")}
             aria-label={`Abstain from voting on claim ${claim.claim_id}`}
-            className="min-h-[44px] min-w-[44px] rounded border border-gray-400 px-3 py-2 text-xs font-medium text-gray-600 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400"
+            className="min-h-[44px] min-w-[44px] rounded border border-gray-400 px-3 py-2 text-xs font-medium text-gray-600 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400 disabled:opacity-50"
           >
             — Abstain
           </button>
